@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>رادار زخم الأوبشن</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232446c7'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="app" dir="rtl" lang="ar">
+  <header class="top">
+    <div>
+      <h1>رادار زخم الأوبشن</h1>
+      <p class="sub">يفحص عقود Call وPut على شركات أمريكية فقط بمعايير مضبوطة: بريميوم حتى 3 دولارات، خارج السعر OTM، انتهاء 7-14 يوماً، سيولة وسبريد ضيق، وIV غير متضخم. البيانات من Yahoo ومتأخرة نحو 15 دقيقة، وليست لحظية.</p>
+    </div>
+  </header>
+
+  <div id="banner" class="banner demo" role="status"></div>
+
+  <section class="panel" aria-labelledby="hScan">
+    <div class="panel-head">
+      <h2 id="hScan">إعدادات الفحص</h2>
+      <div class="row-actions">
+        <label class="check"><input type="checkbox" id="auto" checked> تحديث تلقائي</label>
+        <button type="button" class="btn" id="copyCsv">نسخ CSV</button>
+        <button type="button" class="btn primary" id="scan">فحص الآن</button>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="field wide"><label for="tickers">الرموز (مفصولة بفاصلة)</label><input type="text" id="tickers" autocomplete="off" spellcheck="false"></div>
+      <div class="field"><label for="type">نوع العقد</label><select id="type"><option value="all">الكل</option><option value="C">Call فقط</option><option value="P">Put فقط</option></select></div>
+      <div class="field"><label for="maxDte">الاستحقاق</label><select id="maxDte"><option value="14" selected>7-14 يوماً</option><option value="7">7 أيام</option></select></div>
+      <div class="field"><label for="minVol">أقل حجم</label><input class="num-in" type="number" id="minVol" min="0" step="50" value="100"></div>
+      <div class="field"><label for="minOI">أقل OI</label><input class="num-in" type="number" id="minOI" min="0" step="50" value="100"></div>
+      <div class="field"><label for="minScore">أقل زخم</label><input class="num-in" type="number" id="minScore" min="0" max="100" step="5" value="40"></div>
+      <div class="field"><label for="maxDist">أقصى بعد للسترايك %</label><input class="num-in" type="number" id="maxDist" min="1" max="50" step="1" value="50"></div>
+      <div class="field"><label for="every">كل كم ثانية</label><select id="every"><option value="15">15</option><option value="30">30</option><option value="60">60</option><option value="120">120</option></select></div>
+    </div>
+  </section>
+
+  <section class="stats" id="stats" aria-label="ملخص"></section>
+
+  <section class="panel" aria-labelledby="hIdeas">
+    <div class="panel-head"><h2 id="hIdeas">أفضل 5 أفكار للمراقبة</h2><span class="muted" style="font-size:.82rem">عقد واحد لكل سهم لتجنب التكرار</span></div>
+    <div class="ideas" id="ideas"></div>
+  </section>
+
+  <div class="main">
+    <section class="panel" aria-labelledby="hTbl">
+      <div class="panel-head"><h2 id="hTbl">أقوى العقود زخماً</h2><span class="muted" id="tblNote" style="font-size:.82rem"></span></div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="more"><button type="button" class="btn" id="more" hidden>عرض المزيد</button></div>
+    </section>
+
+    <aside class="side">
+      <section class="panel" aria-labelledby="hDet">
+        <div class="panel-head"><h2 id="hDet">سلّم السترايكات</h2><span class="pill" id="detSym"></span></div>
+        <div id="detail"></div>
+      </section>
+      <section class="panel" aria-labelledby="hAl">
+        <div class="panel-head"><h2 id="hAl">التنبيهات</h2><label class="check"><input type="checkbox" id="aOn" checked> مفعّلة</label></div>
+        <div class="arules">
+          <div class="field"><label for="aScore">الزخم من</label><input class="num-in" type="number" id="aScore" min="0" max="100" step="5" value="80"></div>
+          <div class="field"><label for="aRatio">حجم/OI من</label><input class="num-in" type="number" id="aRatio" min="0" step="0.5" value="1"></div>
+          <label class="check" style="align-self:end;min-height:38px"><input type="checkbox" id="aSound"> صوت</label>
+        </div>
+        <ul class="alog" id="alog"></ul>
+      </section>
+    </aside>
+  </div>
+
+  <section class="panel" aria-labelledby="hMeth">
+    <div class="panel-head"><h2 id="hMeth">كيف يُحسب الزخم</h2></div>
+    <div class="method">
+      <ul>
+        <li>حجم/OI (30%): حجم اليوم مقسوماً على المراكز المفتوحة. القيمة 5 فأكثر تعطي النقاط كاملة.</li>
+        <li>قيمة التداول (25%): الحجم × سعر العقد × 100. من 30 ألف دولار إلى 10 ملايين.</li>
+        <li>الحجم (15%): عدد العقود المتداولة.</li>
+      </ul>
+      <ul>
+        <li>قرب السترايك (12%): كلما قرب من سعر السهم زادت النقاط، وتنعدم عند 10%.</li>
+        <li>السبريد (10%): الفرق بين العرض والطلب نسبة إلى سعر العقد. الأضيق أفضل.</li>
+        <li>قرب الاستحقاق (8%): العقود القريبة أكثر حساسية للحركة.</li>
+      </ul>
+    </div>
+    <p class="foot" style="margin-top:12px">هذه أداة فرز وليست توصية بيع أو شراء. حجم/OI المرتفع يدل على نشاط غير معتاد وليس على اتجاه مؤكد، ولا يُعرف من الحجم وحده هل التداول شراء أم بيع.</p>
+  </section>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

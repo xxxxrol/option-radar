@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { finish } from './lib/score.js';
 import { isMarketOpen } from './lib/market.js';
 import { makeTelegram } from './lib/telegram.js';
+import { DEFAULT_FILTER, matchesCriteria, isExcludedSymbol } from './lib/filter.js';
 
-const DEFAULT_SYMBOLS = 'NVDA,AAPL,MSFT,AMZN,GOOGL,META,TSLA,AMD,AVGO,NFLX,ORCL,CRM,PLTR,COIN,MU,INTC,ARM,UBER,JPM,BAC,V,LLY,COST,WMT,BA,SPY,QQQ';
+// US company stocks only: no ETFs or funds (SPY/QQQ etc. are also rejected at runtime).
+const DEFAULT_SYMBOLS = 'NVDA,AAPL,MSFT,AMZN,GOOGL,META,TSLA,AMD,AVGO,NFLX,ORCL,CRM,PLTR,COIN,MU,INTC,ARM,UBER,JPM,BAC,V,LLY,COST,WMT,BA,ADBE';
 const env = process.env;
 const num = (v, d) => (Number.isFinite(Number(v)) && v !== undefined && v !== '' ? Number(v) : d);
 
@@ -24,11 +26,22 @@ const cfg = {
   refreshSec: num(env.REFRESH_SEC, 180),
   closedRefreshSec: num(env.CLOSED_REFRESH_SEC, 1800),
   delayMs: num(env.REQUEST_DELAY_MS, 350),
-  maxDte: num(env.SCAN_MAX_DTE, 45),
-  maxExpiries: num(env.SCAN_MAX_EXPIRIES, 6),
+  minDte: num(env.SCAN_MIN_DTE, DEFAULT_FILTER.minDte),
+  maxDte: num(env.SCAN_MAX_DTE, DEFAULT_FILTER.maxDte),
+  maxExpiries: num(env.SCAN_MAX_EXPIRIES, 4),
+  filter: {
+    maxPremium: num(env.FILTER_MAX_PREMIUM, DEFAULT_FILTER.maxPremium),
+    minDte: num(env.FILTER_MIN_DTE, DEFAULT_FILTER.minDte),
+    maxDte: num(env.FILTER_MAX_DTE, DEFAULT_FILTER.maxDte),
+    otmOnly: env.FILTER_OTM_ONLY !== '0',
+    maxSpreadPct: num(env.FILTER_MAX_SPREAD_PCT, DEFAULT_FILTER.maxSpreadPct),
+    minVolume: num(env.FILTER_MIN_VOLUME, DEFAULT_FILTER.minVolume),
+    minOi: num(env.FILTER_MIN_OI, DEFAULT_FILTER.minOi),
+    maxIvPct: num(env.FILTER_MAX_IV_PCT, DEFAULT_FILTER.maxIvPct),
+  },
   alert: {
     score: num(env.ALERT_SCORE, 80), ratio: num(env.ALERT_RATIO, 1.5), minVol: num(env.ALERT_MIN_VOL, 1000),
-    maxDist: num(env.ALERT_MAX_DIST, 8), maxDte: num(env.ALERT_MAX_DTE, 30), maxPerCycle: num(env.ALERT_MAX_PER_CYCLE, 8),
+    maxDist: num(env.ALERT_MAX_DIST, 100), maxDte: num(env.ALERT_MAX_DTE, DEFAULT_FILTER.maxDte), maxPerCycle: num(env.ALERT_MAX_PER_CYCLE, 8),
   },
 };
 
@@ -39,7 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SYM_RE = /^[A-Z][A-Z0-9.\-]{0,9}$/;
 
 // ---------- state ----------
-const universe = new Set(cfg.symbols.filter((s) => SYM_RE.test(s)).slice(0, cfg.maxSymbols));
+const universe = new Set(cfg.symbols.filter((s) => SYM_RE.test(s) && !isExcludedSymbol(s)).slice(0, cfg.maxSymbols));
 const store = new Map(); // sym -> { ts, spot, rows (scored), err }
 const seen = new Set();
 let seenDay = '';
@@ -54,8 +67,8 @@ const enqueue = (fn) => { const p = queue.then(fn, fn); queue = p.catch(() => {}
 
 async function refreshSymbol(sym) {
   try {
-    const { spot, rows } = await provider.fetchSymbol(sym, { maxDte: cfg.maxDte, maxExpiries: cfg.maxExpiries });
-    const scored = rows.filter((r) => r.vol > 0 && r.strike > 0).map((r) => finish(r, spot));
+    const { spot, rows } = await provider.fetchSymbol(sym, { minDte: cfg.minDte, maxDte: cfg.maxDte, maxExpiries: cfg.maxExpiries });
+    const scored = rows.filter((r) => r.vol > 0 && r.strike > 0).map((r) => finish(r, spot)).filter((r) => matchesCriteria(r, cfg.filter));
     store.set(sym, { ts: Date.now(), spot, rows: scored, err: null });
     backoffMs = 0;
   } catch (e) {
@@ -94,7 +107,7 @@ async function evaluateAlerts() {
   const a = cfg.alert, hits = [];
   for (const s of store.values()) {
     for (const r of s.rows) {
-      if (r.score >= a.score && r.voloi >= a.ratio && r.vol >= a.minVol && Math.abs(r.dist) <= a.maxDist && r.dte <= a.maxDte && !seen.has(r.key)) {
+      if (r.bid > 0 && r.ask > 0 && r.score >= a.score && r.voloi >= a.ratio && r.vol >= a.minVol && Math.abs(r.dist) <= a.maxDist && r.dte <= a.maxDte && !seen.has(r.key)) {
         seen.add(r.key); hits.push(r);
       }
     }
@@ -149,6 +162,7 @@ function apiScan(req, res, url) {
   const syms = asked.length ? asked : [...universe];
   const rejected = [];
   for (const s of syms) {
+    if (isExcludedSymbol(s)) { rejected.push(s); continue; }
     if (universe.has(s)) continue;
     if (universe.size >= cfg.maxSymbols) { rejected.push(s); continue; }
     universe.add(s);
@@ -169,7 +183,7 @@ function apiScan(req, res, url) {
   json(req, res, 200, {
     asOf, provider: cfg.provider, delayedMin: cfg.provider === 'yahoo' ? 15 : 0, marketOpen: isMarketOpen(),
     refreshSec: isMarketOpen() ? cfg.refreshSec : cfg.closedRefreshSec, telegram: telegram.enabled,
-    total: rows.length, rows: rows.slice(0, limit), spots, pending, errors, rejected,
+    criteria: cfg.filter, total: rows.length, rows: rows.slice(0, limit), spots, pending, errors, rejected,
   });
 }
 
